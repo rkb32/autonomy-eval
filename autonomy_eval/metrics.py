@@ -191,14 +191,20 @@ def summarize_records(records: Iterable[Record], source: str) -> FlightSummary:
             event_first[key] = round(max(0.0, x.t - start), 1)
         # Every counter below sits behind the same duplicate check. Otherwise "Radio failsafe" logged twice
         # 2 ms apart counts once as an event and twice as a warning.
+        # A repeat inside the window is the same event. If it is more severe than the level it was counted at,
+        # move that one error/warning count to the worse level, so it is neither double-counted nor lost.
         prev = last_counted.get(x.text)
-        if prev is None or abs(x.t - prev) >= DUPLICATE_WINDOW_S:
+        if prev is None or abs(x.t - prev[0]) >= DUPLICATE_WINDOW_S:
             events[key] += 1
-            last_counted[x.text] = x.t
+            last_counted[x.text] = (x.t, level)
             errors += level <= 3
             warnings += level == 4
             missions += x.text.startswith("Mission Complete")
             waypoints += x.text.startswith(("Reached waypoint", "Reached command"))     # Rover/Plane, Copter
+        elif level < prev[1]:
+            errors += (level <= 3) - (prev[1] <= 3)
+            warnings += (level == 4) - (prev[1] == 4)
+            last_counted[x.text] = (prev[0], level)
 
     xt, pe = series["xtrack"], series["pos_err"]
     raw = {

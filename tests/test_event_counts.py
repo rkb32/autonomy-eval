@@ -56,3 +56,18 @@ def test_duplicate_failsafe_text_counts_one_warning():
 def test_duplicate_waypoint_text_counts_one_waypoint():
     s = _flight([Text(10.0, 6, "Reached command #2"), Text(10.002, 6, "Reached command #2")])
     assert s.metrics["waypoints_reached"] == 1.0
+
+
+def test_repeat_at_worse_severity_counts_once_as_the_worse_level():
+    # A warning logged again 2 ms later as an error is one event. It counts as one error, not one warning.
+    s = _flight([Text(10.0, 4, "Radio failsafe"), Text(10.002, 3, "Radio failsafe")])
+    assert s.events["Radio failsafe"] == 1
+    assert s.metrics["errors"] == 1.0
+    assert s.metrics["warnings"] == 0.0
+
+
+def test_repeat_at_milder_severity_is_still_one_error():
+    s = _flight([Text(10.0, 3, "Radio failsafe"), Text(10.002, 4, "Radio failsafe")])
+    assert s.events["Radio failsafe"] == 1
+    assert s.metrics["errors"] == 1.0
+    assert s.metrics["warnings"] == 0.0
