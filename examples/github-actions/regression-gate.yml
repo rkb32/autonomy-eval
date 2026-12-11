@@ -1,0 +1,19 @@
+# Example: fail a pull request when a new flight is worse than earlier flights.
+# Copy to .github/workflows/ in your own repo. Earlier flights are saved as JSON
+# summaries first: autonomy-eval summarize flight.bin -o baselines/flight1.json
+name: flight-regression-gate
+on:
+  pull_request:
+permissions:
+  contents: read
+jobs:
+  check:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - run: pip install "git+https://github.com/rkb32/autonomy-eval.git"
+      # Exit code 0 = clean, 1 = regression (fails the job), 2 = logs could not be compared.
+      - run: autonomy-eval check flights/new.bin --baseline baselines/*.json
