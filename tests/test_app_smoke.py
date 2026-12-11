@@ -45,3 +45,42 @@ def test_hosted_copy_turns_uploads_off():
     info_text = " ".join(i.value for i in at.info)
     assert "Uploads are turned off" in info_text
     assert CONSENT_KEY not in [c.key for c in at.checkbox]
+
+
+def test_summary_markdown_passes_sim_to_scan(monkeypatch):
+    import app as app_mod
+
+    seen_sim = []
+
+    def fake_scan(group, sim=False):
+        seen_sim.append(sim)
+        return []
+
+    monkeypatch.setattr(app_mod, "scan", fake_scan)
+    runs = [
+        app_mod.FlightSummary(
+            source=f"r{i}.bin",
+            vehicle="ArduCopter",
+            mav_type=2,
+            firmware="4.5",
+            metrics={"armed_time_s": 100.0},
+            events={},
+        )
+        for i in range(7)
+    ]
+    app_mod.summary_markdown(runs, [], [], sim=True)
+    app_mod.summary_markdown(runs, [], [], sim=False)
+    assert seen_sim == [True, False]
+
+
+def test_changing_upload_sim_discards_the_prepared_summary():
+    at = _run(None)
+    for sim in (True, False):
+        at.session_state["summary_sim"] = at.checkbox(key="upload-sim").value
+        at.session_state["summary_text"] = "previously prepared summary"
+        at.run()
+        assert at.session_state["summary_text"] == "previously prepared summary"
+
+        at.checkbox(key="upload-sim").set_value(sim).run()
+        assert not at.exception, [e.value for e in at.exception]
+        assert "summary_text" not in at.session_state

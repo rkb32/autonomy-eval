@@ -393,7 +393,7 @@ def log_numbers(runs: list[FlightSummary]) -> pd.DataFrame:
     return pd.DataFrame({r.source: {label(k): r.metrics.get(k) for k in names} for r in runs})
 
 
-def summary_markdown(runs: list[FlightSummary], bins: list, notes: list) -> str:
+def summary_markdown(runs: list[FlightSummary], bins: list, notes: list, sim: bool = False) -> str:
     """Markdown summary: the comparison per vehicle, the fault checks and timing per log, and the notes."""
     lines = ["# Autonomy-eval summary", ""]
     groups: dict[tuple, list[FlightSummary]] = {}
@@ -405,7 +405,7 @@ def summary_markdown(runs: list[FlightSummary], bins: list, notes: list) -> str:
             lines += [f"Needs more than {MIN_BASELINE} logs to compare.", ""]
             continue
         try:
-            results = scan(group)
+            results = scan(group, sim=sim)
         except Incomparable as e:
             lines += [f"Could not compare: {e}", ""]
             continue
@@ -613,7 +613,14 @@ def views_section(bins: list) -> None:
         if st.session_state.get("uploaded_runs"):
             # Built only on request: it reads every uploaded log.
             if st.button("Prepare the summary", key="summary-prep"):
-                st.session_state["summary_text"] = summary_markdown(st.session_state["uploaded_runs"], bins, notes)
+                sim_val = bool(st.session_state.get("upload-sim", False))
+                st.session_state["summary_text"] = summary_markdown(
+                    st.session_state["uploaded_runs"],
+                    bins,
+                    notes,
+                    sim=sim_val,
+                )
+                st.session_state["summary_sim"] = sim_val
             if "summary_text" in st.session_state:
                 st.download_button("Download summary (Markdown)", st.session_state["summary_text"],
                                    file_name="summary.md", mime="text/markdown", key="summary-dl")
@@ -842,10 +849,14 @@ with tab_upload:
         for k in [k for k in st.session_state.keys() if k.startswith(UPLOAD_RESULT_KEYS)]:
             del st.session_state[k]
         st.session_state.pop("summary_text", None)
+        st.session_state.pop("summary_sim", None)
         st.session_state.pop("uploaded_runs", None)  # the comparison tables are built from these; drop them too
         st.session_state.pop("notes", None)          # notes and the selected view log name the old files
         st.session_state.pop("views-log", None)
         st.session_state["_upload_names"] = names
+    elif "summary_text" in st.session_state and st.session_state.get("summary_sim") != upload_sim:
+        st.session_state.pop("summary_text", None)
+        st.session_state.pop("summary_sim", None)
     if not files and uploads_enabled():
         st.info("No logs yet? The Example result tab (press 1) shows the same comparison on real build history.")
     if files and st.button(f"Analyze {len(files)} log(s)", type="primary"):
