@@ -139,6 +139,7 @@ def run(directory: Path, random_baselines: int = 0, seed: int = 1) -> dict:
         result["modes"][label] = evaluate(baseline, candidates, sim)
     if random_baselines:
         readable = [(n, s) for n, s in ordered if s is not None]
+        result["seed"] = seed
         result["random_baselines"] = {}
         for label, sim in (("sim=False", False), ("sim=True", True)):
             rates = random_baseline_rates(readable, random_baselines, seed, sim)
@@ -167,7 +168,8 @@ def summary_text(result: dict) -> str:
             lines.append(f"INCOMPARABLE {s['file']} ({label}): {s['error']}")
     for label, rr in result.get("random_baselines", {}).items():
         if rr["mean"] is not None:
-            lines.append(f"{label} random baselines: trials={rr['trials']} mean flag rate={rr['mean']:.3f} "
+            seed_part = f" seed={result['seed']}" if "seed" in result else ""
+            lines.append(f"{label} random baselines: trials={rr['trials']}{seed_part} mean flag rate={rr['mean']:.3f} "
                          f"90th percentile={rr['p90']:.3f} (overlapping held-out sets: an estimate, not a bound)")
     if result.get("skipped"):
         lines.append(f"NOTE: {len(result['skipped'])} file(s) could not be read and are not counted in held-out")
