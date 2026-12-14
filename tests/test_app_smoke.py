@@ -1,6 +1,7 @@
 """Smoke tests for the Streamlit demo (app.py). They run the script headless, without a browser."""
 import os
 from pathlib import Path
+from types import SimpleNamespace
 
 import pytest
 
@@ -84,3 +85,45 @@ def test_changing_upload_sim_discards_the_prepared_summary():
         at.checkbox(key="upload-sim").set_value(sim).run()
         assert not at.exception, [e.value for e in at.exception]
         assert "summary_text" not in at.session_state
+
+
+def test_margin_uploads_keep_fault_levels_separate(monkeypatch):
+    import streamlit as st
+
+    from autonomy_eval import sysid_check
+
+    def upload(name, contents):
+        return SimpleNamespace(name=name, file_id=contents.hex(), getvalue=lambda: contents)
+
+    files = {
+        "mg-base": [upload(f"base-{i}.bin", bytes([i])) for i in range(3)],
+        "mg-level": [upload("flight.bin", b"first level")],
+        "mg-level-2": [upload("flight.bin", b"second level")],
+    }
+    seen = {}
+
+    def measure(filename):
+        path = Path(filename)
+        seen.setdefault(path.parent.name, []).append(path.read_bytes())
+        return {"margin_unmeasurable": 0.0, "margin_pm_deg": 12.0, "margin_gm_db": 3.0}
+
+    monkeypatch.delenv("AUTONOMY_EVAL_HOSTED", raising=False)
+    monkeypatch.setattr(st, "file_uploader", lambda *args, key, **kwargs: files.get(key, []))
+    monkeypatch.setattr(sysid_check, "measure", measure)
+
+    at = AppTest.from_file(str(APP), default_timeout=120).run()
+    at.session_state["mg-level-count"] = 2
+    at.checkbox(key="consent-margin").check().run()
+    at.button(key="mg-run").click().run()
+
+    assert not at.exception, [e.value for e in at.exception]
+    assert seen == {"base": [bytes([i]) for i in range(3)],
+                    "Level 1": [b"first level"], "Level 2": [b"second level"]}
+    assert list(at.tabs[3].dataframe[0].value["level"]) == ["Level 1", "Level 2"]
+
+    at.button(key="mg-remove-level").click().run()
+    assert "mg-result" not in at.session_state
+
+    at.button(key="mg-add-level").click().run()
+    at.button(key="mg-run").click().run()
+    assert list(at.tabs[3].dataframe[0].value["level"]) == ["Level 1", "Level 2"]

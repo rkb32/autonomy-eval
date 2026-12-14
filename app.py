@@ -1007,30 +1007,42 @@ with tab_checks:
 with tab_margin:
     st.markdown(
         "The stability floors (5° phase margin, 1 dB gain margin) applied to a whole batch: unmodified-Copter "
-        "SystemID chirps as the baseline, and chirps from each fault level. Same as "
+        "SystemID chirps as the baseline, and a separate upload group for each fault level. Same as "
         "`python -m autonomy_eval.sysid_check`."
     )
     consent_margin = uploads_enabled() and st.checkbox(CONSENT_TEXT, key="consent-margin")
     base_files = (st.file_uploader("Unmodified Copter chirps (.bin, at least 3)", type=["bin"],
                                    accept_multiple_files=True, key="mg-base") if consent_margin else None)
-    level_files = (st.file_uploader("Fault-level chirps (.bin)", type=["bin"],
-                                    accept_multiple_files=True, key="mg-level") if consent_margin else None)
+    margin_groups = {sysid_check.BASELINE: base_files or []}
+    if consent_margin:
+        level_count = st.session_state.get("mg-level-count", 1)
+        if st.button("Add fault level", key="mg-add-level"):
+            level_count += 1
+        if level_count > 1 and st.button("Remove last fault level", key="mg-remove-level"):
+            level_count -= 1
+        st.session_state["mg-level-count"] = level_count
+        for level in range(1, level_count + 1):
+            name = f"Level {level}"
+            key = "mg-level" if level == 1 else f"mg-level-{level}"
+            files = st.file_uploader(f"{name} chirps (.bin)", type=["bin"], accept_multiple_files=True, key=key)
+            if files:
+                margin_groups[name] = files
     # A new set of files makes the old margin report stale: drop it until the batch is run again.
-    mg_inputs = (tuple(f.file_id for f in base_files or []), tuple(f.file_id for f in level_files or []))
+    mg_inputs = tuple((name, tuple(f.file_id for f in files)) for name, files in margin_groups.items())
     if st.session_state.get("_mg_inputs") != mg_inputs:
         st.session_state.pop("mg-result", None)
         st.session_state["_mg_inputs"] = mg_inputs
-    if consent_margin and base_files and level_files and st.button("Check the margins", type="primary",
-                                                                   key="mg-run"):
+    if consent_margin and base_files and len(margin_groups) > 1 and st.button("Check the margins", type="primary",
+                                                                             key="mg-run"):
         # Two logs in one group with the same name would overwrite each other when staged: refuse instead.
-        dupes = (sysid_check.duplicate_names([Path(f.name).name for f in base_files])
-                 + sysid_check.duplicate_names([Path(f.name).name for f in level_files]))
+        dupes = [name for files in margin_groups.values()
+                 for name in sysid_check.duplicate_names([Path(f.name).name for f in files])]
         if dupes:
             st.session_state["mg-result"] = (None, [], "Two logs in one group have the same file name: "
                                              + ", ".join(dupes) + ". Rename one and upload again.", None)
         else:
             with st.spinner("Measuring margins..."), temp_folder() as tmp:
-                for folder, files in (("base", base_files), ("level", level_files)):
+                for folder, files in margin_groups.items():
                     d = tmp / folder
                     d.mkdir()
                     for f in files:
